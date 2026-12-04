@@ -29,68 +29,37 @@
 (require 'with-simulated-input)
 (require 'org-generate)
 
-(setq cort--dir
-      (expand-file-name
-       (format "org-generate-%04d" (random (round 1e4)))
-       temporary-file-directory))
+(defvar cort--dir nil)
 
 (defun cort--file-contents (path)
-  "Get all contents of file located at PATH from `cort--dir'."
-  (let ((path* (expand-file-name path cort--dir)))
-    (unless (file-readable-p path*)
-      (error "Missing file: %s" path*))
-    (with-temp-buffer
-      (insert-file-contents path*)
-      (buffer-string))))
+  "Get all contents of PATH relative to `cort--dir'."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name path cort--dir))
+    (buffer-string)))
 
 (defmacro with-cort--org-generate-buffer (contents &rest body)
-  "Exec BODY in temp buffer that has CONTENTS."
+  "Evaluate BODY with a template containing CONTENTS."
   (declare (indent 1))
   `(let ((org-generate-root cort--dir)
-         (org-generate--file-buffer (get-buffer-create "*temp*"))
-         (org-confirm-babel-evaluate nil))
-     (with-current-buffer org-generate--file-buffer
-       (erase-buffer)
-       (insert ,contents)
-       (goto-char (point-min))
-       (let ((default-directory cort--dir)
-             (buffer-file-name (expand-file-name "temp.org")))
-         ,@body))))
+         (org-generate-file (expand-file-name "template.org" cort--dir))
+         (org-confirm-babel-evaluate nil)
+         (org-generate-show-save-message nil))
+     (with-temp-file org-generate-file (insert ,contents))
+     (with-current-buffer (org-generate-file-buffer)
+       (unwind-protect
+           (progn ,@body)
+         (kill-buffer (current-buffer))))))
 
 (defmacro cort-deftest--org-generate (name testlst)
-  "Define a test case with the NAME.
-TESTLST is list of (GIVEN EXPECT)."
+  "Define NAME with isolated temporary files for cases in TESTLST."
   (declare (indent 1))
   `(cort-deftest ,name
      (cort-generate-with-hook :equal
-       (lambda () (mkdir cort--dir))
-       (lambda () (ignore-errors (delete-directory cort--dir 'force)))
+       (lambda () (setq cort--dir (make-temp-file "org-generate-" t)))
+       (lambda () (delete-directory cort--dir t))
        ,testlst)))
 
-
-;;; Test definition
-
-(setq org-generate-show-save-message nil)
-
-;; silence test
-;; it maybe hide some important message!
-(progn
-  (require 'ob-emacs-lisp)
-  (fset 'message 'ignore)
-  (defun org-babel-expand-body:emacs-lisp (body params)
-    "Expand BODY according to PARAMS, return the expanded body."
-    (let ((vars (org-babel--get-vars params))
-          (print-level nil)
-          (print-length nil))
-      (if (null vars) (concat body "\n")
-        (format "(let (%s)\n%s\n)"
-                (mapconcat
-                 (lambda (var)
-                   (format "%S"
-                           ;; (print `(,(car var) ',(cdr var)))
-                           `(,(car var) ',(cdr var))))
-                 vars "\n      ")
-                body)))))
+(require 'ob-emacs-lisp)
 
 (cort-deftest org-generate/simple
   (cort-generate :equal
@@ -430,6 +399,130 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ")))
+
+(cort-deftest--org-generate org-generate/plain-template
+  '(((with-cort--org-generate-buffer "#+TITLE: Templates
+* project
+Introductory text.
+** starter/cli
+:PROPERTIES:
+:org-generate-variable: name
+:END:
+*** {{name}}/
+**** docs/README.txt
+#+begin_src text
+  Hello, {{name}}!
+#+end_src
+*** empty/
+"
+       (let ((org-generate-with-export-as-org nil))
+         (list (org-generate-candidate)
+               (progn (with-simulated-input "demo RET"
+                        (org-generate "project/starter/cli"))
+                      (cort--file-contents "demo/docs/README.txt"))
+               (file-directory-p "empty"))))
+     '(("project/starter/cli") "Hello, demo!\n" t))))
+
+(cort-deftest--org-generate org-generate/invalid-source
+  '(((with-cort--org-generate-buffer "* project
+** starter
+*** good.txt
+#+begin_src text
+hello
+#+end_src
+*** invalid.txt
+#+begin_example
+#+begin_src text
+not a source block
+#+end_src
+#+end_example
+"
+       (let ((org-generate-with-export-as-org nil))
+         (list (condition-case err
+                   (org-generate "project/starter")
+                 (user-error (error-message-string err)))
+               (file-exists-p "good.txt"))))
+     '("Missing source block for invalid.txt" nil))))
+
+(cort-deftest--org-generate org-generate/existing-output
+  '(((with-cort--org-generate-buffer "* project
+** starter
+*** output.txt
+#+begin_src text
+generated
+#+end_src
+"
+       (with-temp-file "output.txt" (insert "original\n"))
+       (list (condition-case nil
+                 (org-generate "project/starter")
+               (file-already-exists 'conflict))
+             (cort--file-contents "output.txt")))
+     '(conflict "original\n"))))
+
+(cort-deftest--org-generate org-generate/confirm-overwrite
+  '(((with-cort--org-generate-buffer "* project
+** starter
+*** keep.txt
+#+begin_src text
+replace
+#+end_src
+*** update.txt
+#+begin_src text
+updated
+#+end_src
+*** new.txt
+#+begin_src text
+created
+#+end_src
+"
+       (with-temp-file "keep.txt" (insert "keep\n"))
+       (with-temp-file "update.txt" (insert "original\n"))
+       (let (prompts dired-root)
+         (cl-letf (((symbol-function 'completing-read)
+                    (lambda (&rest _) "project/starter"))
+                   ((symbol-function 'y-or-n-p)
+                    (lambda (prompt)
+                      (push prompt prompts)
+                      (string-match-p "update\\.txt" prompt)))
+                   ((symbol-function 'dired)
+                    (lambda (root) (setq dired-root root))))
+           (call-interactively #'org-generate))
+         (list (length prompts)
+               (equal dired-root (file-name-as-directory cort--dir))
+               (cort--file-contents "keep.txt")
+               (cort--file-contents "update.txt")
+               (cort--file-contents "new.txt"))))
+     '(2 t "keep\n" "updated\n" "created\n"))))
+
+(cort-deftest--org-generate org-generate/root-with-spaces
+  '(((with-cort--org-generate-buffer "* project
+** starter
+:PROPERTIES:
+:org-generate-root: my project
+:END:
+*** output.txt
+#+begin_src text
+hello
+#+end_src
+"
+       (make-directory "my project")
+       (let ((org-generate-root nil))
+         (org-generate "project/starter"))
+       (cort--file-contents "my project/output.txt"))
+     "hello\n")))
+
+(cort-deftest--org-generate org-generate/change-template-file
+  '(((let* ((org-generate-file (expand-file-name "first.org" cort--dir))
+            (second (expand-file-name "second.org" cort--dir)))
+       (unwind-protect
+           (progn
+             (with-temp-file org-generate-file (insert "* first\n** template\n"))
+             (with-temp-file second (insert "* second\n** template\n"))
+             (list (org-generate-candidate)
+                   (let ((org-generate-file second)) (org-generate-candidate))))
+         (dolist (file (list org-generate-file second))
+           (when (get-file-buffer file) (kill-buffer (get-file-buffer file))))))
+     '(("first/template") ("second/template")))))
 
 ;; (provide 'org-generate-tests)
 

@@ -15,9 +15,6 @@ jobs:
           - 29.4
           - '31.1'
           - 'snapshot'
-        include:
-          - emacs_version: 'snapshot'
-            allow_failure: true
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
@@ -27,9 +24,4 @@ jobs:
       - uses: conao3/setup-keg@v2.0.0
 
       - name: Run tests
-        if: matrix.allow_failure != true
         run: 'make test'
-
-      - name: Run tests (allow failure)
-        if: matrix.allow_failure == true
-        run: 'make test || true'

@@ -28,6 +28,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'subr-x)
 (require 'org)
 (require 'org-element)
@@ -39,9 +40,9 @@
   :link '(url-link :tag "Github" "https://github.com/conao3/org-generate.el"))
 
 (defcustom org-generate-file (locate-user-emacs-file "org-generate.org")
-  "File template definition path."
+  "Path to the Org file containing template definitions."
   :group 'org-generate
-  :type 'string)
+  :type 'file)
 
 (defcustom org-generate-edit-recursive-edit nil
   "If non-nil, use `recursive-edit' for `org-generate-edit'."
@@ -57,19 +58,15 @@ syntax."
   :type 'boolean)
 
 (defcustom org-generate-show-save-message t
-  "If non-nil, show message after save files."
+  "If non-nil, show a message after writing each file."
   :group 'org-generate
   :type 'boolean)
 
 (defvar org-generate-root nil)
 (defvar org-generate-mustache-info nil)
-(defvar org-generate--file-buffer nil)
 (defun org-generate-file-buffer ()
-  "Return org-generate file buffer."
-  (or (and (buffer-live-p org-generate--file-buffer)
-           org-generate--file-buffer)
-      (setq org-generate--file-buffer
-            (find-file-noselect org-generate-file))))
+  "Return the buffer visiting `org-generate-file'."
+  (find-file-noselect org-generate-file))
 
 (defun org-generate--hash-table-from-alist (alist)
   "Create hash table from ALIST."
@@ -81,49 +78,45 @@ syntax."
             (value (cdr pair)))
         (puthash key value h)))))
 
+(defun org-generate--child-headings (node)
+  "Return the direct headline children of NODE."
+  (cl-remove-if-not (lambda (child) (eq (org-element-type child) 'headline))
+                    (org-element-contents node)))
+
+(defun org-generate--read-headings ()
+  "Parse the top-level headlines in the current buffer."
+  (save-restriction
+    (widen)
+    (org-generate--child-headings (org-element-parse-buffer 'element))))
+
+(defun org-generate--templates ()
+  "Return an alist of template names and headlines in the current buffer."
+  (cl-loop for category in (org-generate--read-headings)
+           for name = (org-element-property :raw-value category)
+           append (cl-loop for heading in (org-generate--child-headings category)
+                           collect (cons (concat name "/"
+                                                 (org-element-property :raw-value heading))
+                                         heading))))
+
 (defun org-generate-get-heading ()
-  "Get `org' heading."
+  "Return the top-level headlines in the template file."
   (with-current-buffer (org-generate-file-buffer)
-    (let ((tmp-heading (thread-last
-                          (org-element-parse-buffer 'headline)
-                          org-element-contents
-                          car)))
-      (thread-last
-        tmp-heading
-        (org-element-property :parent)
-        org-element-contents))))
+    (org-generate--read-headings)))
 
 (defun org-generate-candidate ()
-  "Get `org' candidate heading for `current-buffer'."
-  (let (res)
-    (dolist (h1 (org-generate-get-heading))
-      (dolist (h2 (org-element-contents h1))
-        (push (format "%s/%s"
-                      (org-element-property :title h1)
-                      (org-element-property :title h2))
-              res)))
-    (nreverse res)))
+  "Return the template names available for completion."
+  (with-current-buffer (org-generate-file-buffer)
+    (mapcar #'car (org-generate--templates))))
 
 (defun org-generate-search-heading (queue)
-  "Search QUEUE from `org-generate-get-heading'."
-  (let* ((fn (lambda (h seq)
-               (cl-find-if
-                (lambda (elm)
-                  (string= h (org-element-property :title elm)))
-                seq)))
-         (lst (split-string queue "/"))
-         (h1 (nth 0 lst))
-         (h2 (nth 1 lst)))
-    (when-let* ((tmp (funcall fn h1 (org-generate-get-heading)))
-                (tmp (funcall fn h2 (org-element-contents tmp))))
-      tmp)))
+  "Return the headline matching template name QUEUE."
+  (with-current-buffer (org-generate-file-buffer)
+    (cdr (assoc queue (org-generate--templates)))))
 
 (defun org-generate--create-string-for-export (heading)
-  "Return the string to use for export to org for HEADING in the current buffer.
-The string returned consists of the target's heading and its subtree, its parent
-heading including the content before the first child , and the content before
-the first heading.  This is needed to avoid macro replacments in parts that are
-not relevant."
+  "Return the Org text needed to export HEADING.
+Include its subtree, the parent heading and its section, and the file preamble.
+This limits macro expansion to the parts of the file used for generation."
   (let* ((start (org-element-property :begin heading))
          regions)
     (save-excursion
@@ -146,22 +139,10 @@ not relevant."
 
 (defvar org-export-with-properties)
 (defun org-generate--export-string-as-org (string)
-  "Export the STRING as org and return the exported string.
-Properties are exported as well."
+  "Export STRING as Org, including properties."
   (require 'ox-org)
   (let ((org-export-with-properties t))
     (org-export-string-as string 'org t)))
-
-(defun org-generate--with-export (heading)
-  "Return a new buffer with the definition for HEADING exported as org."
-  (let* ((string-to-export (org-generate--create-string-for-export heading))
-         (exported-string (org-generate--export-string-as-org string-to-export))
-         (export-buffer (generate-new-buffer "*org-generate-temp*")))
-    (with-current-buffer export-buffer
-      (insert exported-string)
-      (let ((org-inhibit-startup t))
-        (org-mode)))
-    export-buffer))
 
 ;;;###autoload
 (defun org-generate-edit ()
@@ -174,100 +155,123 @@ Properties are exported as well."
           (recursive-edit)))
     (pop-to-buffer-same-window (org-generate-file-buffer))))
 
-(defun org-generate-1 (root heading)
-  "Generate file from HEADING.
-If ROOT is non-nil, omit some conditions."
-  (if root
-      (dolist (elm (org-element-contents heading))
-        (org-generate-1 nil elm))
-    (when-let* ((title (org-element-property :title heading))
-                (title* (mustache-render title org-generate-mustache-info)))
-      (when (and (not (string-suffix-p "/" title*)) (org-element-contents heading))
-        (error "Heading %s is not suffixed \"/\", but it have childlen" title*))
-      (when (string-empty-p title*)
-        (error "Heading %s will be empty string.  We could not create file with empty name" title))
-      (if (string-suffix-p "/" title*)
-          (mkdir (expand-file-name title* default-directory) 'parent)
-        (let ((src
-               (save-excursion
-                 (save-restriction
-                   (narrow-to-region
-                    (org-element-property :begin heading)
-                    (org-element-property :end heading))
-                   (goto-char (point-min))
-                   (let ((case-fold-search t))
-                     (when (search-forward "#+begin_src" nil 'noerror)
-                       (goto-char (match-beginning 0))))
-                   (org-element-at-point)))))
-          (unless src
-            (error "Node %s has no src block" title*))
-          (let* ((file (expand-file-name title* default-directory))
-                 (srcbody (org-remove-indentation (org-element-property :value src)))
-                 (srcbody* (mustache-render srcbody org-generate-mustache-info)))
-            (with-temp-file file
-              (insert srcbody*))
-            (when org-generate-show-save-message
-              (message "[org-generate] Saved: %s" file)))))
-      (dolist (elm (org-element-contents heading))
-        (let ((default-directory
-                (expand-file-name title* default-directory)))
-          (org-generate-1 nil elm))))))
+(defun org-generate--outputs (heading directory)
+  "Render HEADING and its children relative to DIRECTORY.
+Return an alist of paths and rendered contents.  A nil value marks a directory."
+  (let* ((title (org-element-property :raw-value heading))
+         (name (mustache-render title org-generate-mustache-info))
+         (path (expand-file-name name directory))
+         (children (org-generate--child-headings heading)))
+    (cond
+     ((string-empty-p name)
+      (user-error "Empty output name for heading %s" title))
+     ((string-suffix-p "/" name)
+      (cons (cons path nil)
+            (cl-mapcan (lambda (child) (org-generate--outputs child path))
+                       children)))
+     (children
+      (user-error "Directory heading %s must end with /" title))
+     (t
+      (let* ((section (car (org-element-contents heading)))
+             (src (when (eq (org-element-type section) 'section)
+                    (org-element-map section 'src-block #'identity nil t))))
+        (unless src
+          (user-error "Missing source block for %s" title))
+        (list (cons path
+                    (mustache-render
+                     (org-remove-indentation (org-element-property :value src))
+                     org-generate-mustache-info))))))))
+
+(defun org-generate-1 (root heading &optional confirm-overwrite)
+  "Generate files from HEADING or only its children if ROOT is non-nil.
+If CONFIRM-OVERWRITE is non-nil, ask before replacing each existing file."
+  (let ((outputs (if root
+                     (cl-mapcan (lambda (child)
+                                  (org-generate--outputs child default-directory))
+                                (org-generate--child-headings heading))
+                   (org-generate--outputs heading default-directory))))
+    (dolist (output outputs)
+      (let ((file (car output))
+            (contents (cdr output)))
+        (if (null contents)
+            (make-directory file t)
+          (let ((exists (or (file-exists-p file) (file-symlink-p file))))
+            (when (file-directory-p file)
+              (user-error "Output path is a directory: %s" file))
+            (when (and exists (not confirm-overwrite))
+              (signal 'file-already-exists (list "Output file already exists" file)))
+            (when (or (not exists)
+                      (y-or-n-p (format "Overwrite %s? " file)))
+              (make-directory (file-name-directory file) t)
+              (with-temp-buffer
+                (insert contents)
+                (write-region nil nil file nil 'silent nil (unless exists 'excl)))
+              (when org-generate-show-save-message
+                (message "[org-generate] Saved: %s" file)))))))))
+
+(defun org-generate--run (heading directory interactivep)
+  "Generate from HEADING, using DIRECTORY as the initial root prompt location.
+If INTERACTIVEP is non-nil, confirm overwrites and display the output in Dired."
+  (let* ((pos (org-element-property :begin heading))
+         (configured-root (org-entry-get pos "org-generate-root"))
+         (root (file-name-as-directory
+                (expand-file-name
+                 (or org-generate-root
+                     (if (and configured-root
+                              (string-prefix-p "\"" configured-root))
+                         (car (split-string-and-unquote configured-root))
+                       configured-root)
+                     (read-directory-name "Generate root: " directory directory t)))))
+         (vars (org-entry-get-multivalued-property pos "org-generate-variable"))
+         (before (org-entry-get-multivalued-property pos "org-generate-before-hook"))
+         (after (org-entry-get-multivalued-property pos "org-generate-after-hook")))
+    (unless (file-directory-p root)
+      (user-error "Output root is not a directory: %s" root))
+    (let ((default-directory root)
+          (org-generate-mustache-info
+           (or org-generate-mustache-info
+               (org-generate--hash-table-from-alist
+                (mapcar (lambda (var)
+                          (cons var (read-string (format "%s: " var))))
+                        vars)))))
+      (dolist (hook before)
+        (funcall (intern hook)))
+      (org-generate-1 t heading interactivep)
+      (dolist (hook after)
+        (funcall (intern hook)))
+      (when interactivep
+        (dired root)))))
 
 ;;;###autoload
 (defun org-generate (target)
-  "Generate files from org document using TARGET definition."
-  (interactive (list
-                (completing-read
-                 "Generate: "
-                 (org-generate-candidate) nil 'match)))
-  (let ((dir default-directory)
-        export-buffer)
+  "Generate files using the Org template named TARGET.
+When invoked interactively, confirm each overwrite and skip declined files.
+When called from Lisp, signal `file-already-exists' for existing files."
+  (interactive
+   (let ((candidates (org-generate-candidate)))
+     (unless candidates
+       (user-error "No templates found in %s" org-generate-file))
+     (list (completing-read "Generate: " candidates nil t))))
+  (let ((directory default-directory)
+        (interactivep (called-interactively-p 'any)))
     (with-current-buffer (org-generate-file-buffer)
-      (let ((heading (org-generate-search-heading target)))
-        (unless heading
-          (error "%s is not defined at %s" target org-generate-file))
-        ;; Export as org to new buffer before if needed.
-        (when org-generate-with-export-as-org
-          (setq export-buffer (org-generate--with-export heading))
-          (set-buffer export-buffer)
-          ;; Update heading positions.
-          (let ((org-generate--file-buffer export-buffer))
-            (setq heading (org-generate-search-heading target))))
-        (unwind-protect
-            (let* ((fn (lambda (elm)
-                         (org-entry-get-multivalued-property
-                          (org-element-property :begin heading)
-                          (symbol-name elm))))
-                   (root (funcall fn 'org-generate-root))
-                   (vars (funcall fn 'org-generate-variable))
-                   (beforehooks (funcall fn 'org-generate-before-hook))
-                   (afterhooks  (funcall fn 'org-generate-after-hook)))
-              (setq root (expand-file-name
-                          (or org-generate-root
-                              (car root)
-                              (read-file-name "Generate root: " dir))))
-              (unless (file-directory-p root)
-                (error "%s is not directory" root))
-              (let ((default-directory root)
-                    (org-generate-mustache-info
-                     (or org-generate-mustache-info
-                         (org-generate--hash-table-from-alist
-                          (mapcar (lambda (elm)
-                                    (cons elm (read-string (format "%s: " elm))))
-                                  vars)))))
-                (when beforehooks
-                  (dolist (elm beforehooks)
-                    (funcall (intern elm))))
-
-                (org-generate-1 t heading)
-
-                (when afterhooks
-                  (dolist (elm afterhooks)
-                    (funcall (intern elm))))
-                (when (called-interactively-p 'interactive)
-                  (dired root))))
-          (when export-buffer
-            (kill-buffer export-buffer)))))))
+      (save-restriction
+        (widen)
+        (let ((heading (cdr (assoc target (org-generate--templates)))))
+          (unless heading
+            (user-error "Template %s is not defined in %s" target org-generate-file))
+          (if org-generate-with-export-as-org
+              (let ((exported (org-generate--export-string-as-org
+                               (org-generate--create-string-for-export heading))))
+                (with-temp-buffer
+                  (insert exported)
+                  (let ((org-inhibit-startup t))
+                    (org-mode))
+                  (setq heading (cdr (assoc target (org-generate--templates))))
+                  (unless heading
+                    (user-error "Template %s is missing from Org export" target))
+                  (org-generate--run heading directory interactivep)))
+            (org-generate--run heading directory interactivep)))))))
 
 (provide 'org-generate)
 
