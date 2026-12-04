@@ -113,29 +113,32 @@ syntax."
   (with-current-buffer (org-generate-file-buffer)
     (cdr (assoc queue (org-generate--templates)))))
 
-(defun org-generate--create-string-for-export (heading)
+(defun org-generate--create-string-for-export (heading marker)
   "Return the Org text needed to export HEADING.
 Include its subtree, the parent heading and its section, and the file preamble.
-This limits macro expansion to the parts of the file used for generation."
+Insert MARKER as a keyword in the selected heading's section."
   (let* ((start (org-element-property :begin heading))
-         regions)
+         (end (org-element-property :end heading))
+         parts)
     (save-excursion
       (save-match-data
         ;; Target heading and its subtree.
-        (push (cons start (org-element-property :end heading)) regions)
+        (goto-char start)
+        (org-end-of-meta-data t)
+        (push (buffer-substring-no-properties (point) end) parts)
+        (push (concat "\n#+ORG_GENERATE_TARGET: " marker "\n") parts)
+        (push (buffer-substring-no-properties start (point)) parts)
         ;; Parent's heading and content.
         (goto-char start)
         (org-up-heading-safe)
-        (push (cons (point) (outline-next-heading)) regions)
+        (push (buffer-substring-no-properties (point) (outline-next-heading)) parts)
         ;; Content before first heading.
         (goto-char (point-min))
         (unless (org-at-heading-p)
-          (push (cons (point-min) (outline-next-heading)) regions))))
+          (push (buffer-substring-no-properties (point-min) (outline-next-heading))
+                parts))))
     ;; Create the string for export.
-    (apply #'concat
-           (mapcar
-            (lambda (e) (buffer-substring-no-properties (car e) (cdr e)))
-            regions))))
+    (apply #'concat parts)))
 
 (defvar org-export-with-properties)
 (defun org-generate--export-string-as-org (string)
@@ -143,6 +146,19 @@ This limits macro expansion to the parts of the file used for generation."
   (require 'ox-org)
   (let ((org-export-with-properties t))
     (org-export-string-as string 'org t)))
+
+(defun org-generate--exported-heading (marker)
+  "Find the headline containing MARKER in the exported Org buffer."
+  (org-element-map (org-element-parse-buffer 'element) 'keyword
+    (lambda (keyword)
+      (when (and (equal (org-element-property :key keyword) "ORG_GENERATE_TARGET")
+                 (equal (org-element-property :value keyword) marker))
+        (let* ((section (org-element-property :parent keyword))
+               (heading (org-element-property :parent section)))
+          (when (and (eq (org-element-type section) 'section)
+                     (eq (org-element-type heading) 'headline))
+            heading))))
+    nil t))
 
 ;;;###autoload
 (defun org-generate-edit ()
@@ -261,13 +277,14 @@ When called from Lisp, signal `file-already-exists' for existing files."
           (unless heading
             (user-error "Template %s is not defined in %s" target org-generate-file))
           (if org-generate-with-export-as-org
-              (let ((exported (org-generate--export-string-as-org
-                               (org-generate--create-string-for-export heading))))
+              (let* ((marker (make-temp-name "org-generate-"))
+                     (exported (org-generate--export-string-as-org
+                                (org-generate--create-string-for-export heading marker))))
                 (with-temp-buffer
                   (insert exported)
                   (let ((org-inhibit-startup t))
                     (org-mode))
-                  (setq heading (cdr (assoc target (org-generate--templates))))
+                  (setq heading (org-generate--exported-heading marker))
                   (unless heading
                     (user-error "Template %s is missing from Org export" target))
                   (org-generate--run heading directory interactivep)))

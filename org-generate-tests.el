@@ -152,6 +152,31 @@ title: \"xxx\"
 xxxx
 ")))
 
+(cort-deftest--org-generate org-generate/template-name-with-macros
+  '(((with-cort--org-generate-buffer "#+MACRO: category project
+#+MACRO: title starter
+* {{{category}}}
+** unrelated
+*** wrong.txt
+#+begin_src text
+wrong template
+#+end_src
+** {{{title}}}
+:PROPERTIES:
+:org-generate-root: output dir
+:END:
+*** result.txt
+#+begin_src text
+hello
+#+end_src
+"
+       (make-directory "output dir")
+       (let ((org-generate-root nil))
+         (org-generate "{{{category}}}/{{{title}}}"))
+       (list (cort--file-contents "output dir/result.txt")
+             (file-exists-p "output dir/wrong.txt")))
+     '("hello\n" nil))))
+
 (cort-deftest--org-generate org-generate/heading-with-macro-using-user-input
   '(((with-cort--org-generate-buffer "\
 #+MACRO: get-directory (eval (format \"%s/\" (read-string \"Filename: \")))
