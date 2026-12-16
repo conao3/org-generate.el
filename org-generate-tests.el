@@ -26,7 +26,6 @@
 ;;; Code:
 
 (require 'cort)
-(require 'with-simulated-input)
 (require 'org-generate)
 
 (defvar cort--dir nil)
@@ -193,8 +192,8 @@ hello
   xxxx
 #+end_src
 "
-       (with-simulated-input
-           "awesome RET"
+       (cl-letf (((symbol-function 'read-string)
+                  (lambda (&rest _) "awesome")))
          (org-generate "hugo/page"))
        (cort--file-contents "awesome/page.md"))
      "\
@@ -442,9 +441,10 @@ Introductory text.
 "
        (let ((org-generate-with-export-as-org nil))
          (list (org-generate-candidate)
-               (progn (with-simulated-input "demo RET"
-                        (org-generate "project/starter/cli"))
-                      (cort--file-contents "demo/docs/README.txt"))
+               (cl-letf (((symbol-function 'read-string)
+                          (lambda (&rest _) "demo")))
+                 (org-generate "project/starter/cli")
+                 (cort--file-contents "demo/docs/README.txt"))
                (file-directory-p "empty"))))
      '(("project/starter/cli") "Hello, demo!\n" t))))
 
@@ -548,6 +548,229 @@ hello
          (dolist (file (list org-generate-file second))
            (when (get-file-buffer file) (kill-buffer (get-file-buffer file))))))
      '(("first/template") ("second/template")))))
+
+(defun org-generate-test--heading (name contents)
+  "Build an output heading named NAME with source block CONTENTS."
+  (format "*** %s\n#+begin_src text\n%s#+end_src\n" name contents))
+
+(cort-deftest--org-generate org-generate/invalid-rendered-path
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n"
+                 (org-generate-test--heading "first.txt" "first\n")
+                 (org-generate-test--heading "{{path}}" "second\n"))
+       (let ((org-generate-with-export-as-org nil)
+             (org-generate-mustache-info (make-hash-table :test 'equal)))
+         (list
+          (mapcar (lambda (name)
+                    (puthash "path" name org-generate-mustache-info)
+                    (condition-case nil
+                        (org-generate "project/starter")
+                      (user-error 'rejected)))
+                  (list "" "  " "./" "../outside" "nested/../file"
+                        "~/outside" (expand-file-name "absolute.txt")
+                        "line\nbreak"))
+          (file-exists-p "first.txt")
+          (file-exists-p "absolute.txt"))))
+     '((rejected rejected rejected rejected rejected rejected rejected rejected)
+       nil nil))))
+
+(cort-deftest--org-generate org-generate/conflicting-output-plan
+  '(((mapcar
+      (lambda (headings)
+        (with-cort--org-generate-buffer
+            (concat "* project\n** starter\n"
+                    (org-generate-test--heading "first.txt" "first\n")
+                    headings)
+          (let ((org-generate-with-export-as-org nil)
+                (org-generate-mustache-info (make-hash-table :test 'equal)))
+            (puthash "name" "shared" org-generate-mustache-info)
+            (list (condition-case nil
+                      (org-generate "project/starter")
+                    (user-error 'conflict))
+                  (file-exists-p "first.txt")
+                  (file-exists-p "shared")))))
+      (list (concat (org-generate-test--heading "shared" "one\n")
+                    (org-generate-test--heading "./{{name}}" "two\n"))
+            (concat (org-generate-test--heading "shared" "one\n") "*** shared/\n")
+            (concat (org-generate-test--heading "shared/child.txt" "one\n")
+                    (org-generate-test--heading "shared" "two\n"))))
+     '((conflict nil nil) (conflict nil nil) (conflict nil nil)))))
+
+(cort-deftest--org-generate org-generate/filesystem-conflicts-preflight
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n*** new-dir/\n"
+                 (org-generate-test--heading "first.txt" "first\n")
+                 (org-generate-test--heading "existing.txt" "second\n"))
+       (with-temp-file "existing.txt" (insert "original\n"))
+       (let ((existing
+              (condition-case nil
+                  (org-generate "project/starter")
+                (file-already-exists 'exists))))
+         (delete-file "existing.txt")
+         (make-directory "existing.txt")
+         (let ((directory
+                (condition-case nil
+                    (org-generate "project/starter")
+                  (user-error 'directory))))
+           (list existing directory (file-exists-p "first.txt")
+                 (file-exists-p "new-dir")))))
+     '(exists directory nil nil))))
+
+(cort-deftest--org-generate org-generate/non-directory-parent
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n"
+                 (org-generate-test--heading "first.txt" "first\n")
+                 (org-generate-test--heading "parent/child.txt" "second\n"))
+       (with-temp-file "parent" (insert "original\n"))
+       (list (condition-case nil
+                 (org-generate "project/starter")
+               (user-error 'not-directory))
+             (file-exists-p "first.txt")
+             (cort--file-contents "parent")))
+     '(not-directory nil "original\n"))))
+
+(cort-deftest--org-generate org-generate/refuse-output-symlinks
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n:PROPERTIES:\n"
+                 ":org-generate-variable: path\n:END:\n"
+                 (org-generate-test--heading "first.txt" "first\n")
+                 (org-generate-test--heading "{{path}}" "second\n"))
+       (let ((org-generate-root (expand-file-name "output"))
+             (org-generate-with-export-as-org nil)
+             (org-generate-mustache-info (make-hash-table :test 'equal)))
+         (make-directory org-generate-root)
+         (make-directory "fixture")
+         (with-temp-file "fixture/kept.txt" (insert "original\n"))
+         (make-symbolic-link (expand-file-name "fixture") "output/linked-dir")
+         (make-symbolic-link (expand-file-name "fixture/kept.txt") "output/linked-file")
+         (make-symbolic-link (expand-file-name "fixture/missing.txt") "output/dangling")
+         (list (mapcar (lambda (path)
+                         (puthash "path" path org-generate-mustache-info)
+                         (condition-case nil
+                             (org-generate "project/starter")
+                           (user-error 'rejected)))
+                       '("linked-dir/new.txt" "linked-file" "dangling"))
+               (file-exists-p "output/first.txt")
+               (directory-files "fixture" nil "\\.txt$")
+               (cort--file-contents "fixture/kept.txt"))))
+     '((rejected rejected rejected) nil ("kept.txt") "original\n"))))
+
+(cort-deftest--org-generate org-generate/overwrite-keeps-hard-link
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n"
+                 (org-generate-test--heading "output.txt" "replacement\n"))
+       (with-temp-file "output.txt" (insert "original\n"))
+       (set-file-modes "output.txt" #o640)
+       (add-name-to-file "output.txt" "original.txt")
+       (cl-letf (((symbol-function 'completing-read)
+                  (lambda (&rest _) "project/starter"))
+                 ((symbol-function 'y-or-n-p) (lambda (&rest _) t))
+                 ((symbol-function 'dired) #'ignore))
+         (call-interactively #'org-generate))
+       (list (cort--file-contents "original.txt")
+             (cort--file-contents "output.txt")
+             (logand (file-modes "output.txt") #o777)
+             (directory-files "." nil "^\\.org-generate-")))
+     '("original\n" "replacement\n" #o640 nil))))
+
+(cort-deftest--org-generate org-generate/recheck-approved-overwrite
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n"
+                 (org-generate-test--heading "output.txt" "replacement\n"))
+       (with-temp-file "output.txt" (insert "original\n"))
+       (with-temp-file "updated.txt" (insert "changed while prompting\n"))
+       (cl-letf (((symbol-function 'completing-read)
+                  (lambda (&rest _) "project/starter"))
+                 ((symbol-function 'y-or-n-p)
+                  (lambda (&rest _) (rename-file "updated.txt" "output.txt" t) t))
+                 ((symbol-function 'dired) #'ignore))
+         (list (condition-case nil
+                   (call-interactively #'org-generate)
+                 (file-already-exists 'changed))
+               (cort--file-contents "output.txt"))))
+     '(changed "changed while prompting\n"))))
+
+(cort-deftest--org-generate org-generate/duplicate-templates
+  '(((with-cort--org-generate-buffer "* project\n** starter\n** starter\n"
+       (list (org-generate-candidate)
+             (condition-case err
+                 (org-generate "project/starter")
+               (user-error (error-message-string err)))))
+     '(("project/starter") "Template name is ambiguous: project/starter"))))
+
+(cort-deftest--org-generate org-generate/variables-and-empty-output
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n:PROPERTIES:\n"
+                 ":org-generate-variable: name name\n:END:\n"
+                 "*** build/\n*** ./build/\n"
+                 (org-generate-test--heading "./build/{{& name}}.txt" "{{name}} / {{& name}}\n")
+                 (org-generate-test--heading "./build/blank.txt" ""))
+       (let ((org-generate-with-export-as-org nil)
+             prompts)
+         (cl-letf (((symbol-function 'read-string)
+                    (lambda (prompt &rest _) (push prompt prompts) "a & b")))
+           (org-generate "project/starter"))
+         (list prompts (cort--file-contents "build/a & b.txt")
+               (cort--file-contents "build/blank.txt"))))
+     '(("name: ") "a &amp; b / a & b\n" ""))))
+
+(cort-deftest--org-generate org-generate/keyword-variables
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n:PROPERTIES:\n"
+                 ":org-generate-variable: name\n:END:\n"
+                 (org-generate-test--heading "{{name}}.txt" "{{name}}\n"))
+       (let ((org-generate-with-export-as-org nil)
+             (mustache-key-type 'keyword))
+         (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "keyword")))
+           (org-generate "project/starter"))
+         (cort--file-contents "keyword.txt")))
+     "keyword\n")))
+
+(cort-deftest--org-generate org-generate/literal-plan
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n:PROPERTIES:\n"
+                 ":org-generate-before-hook: must-not-run\n"
+                 ":org-generate-after-hook: must-not-run\n:END:\n"
+                 "*** docs/\n"
+                 (org-generate-test--heading "./docs/readme.txt" "planned\n")
+                 (org-generate-test--heading "existing.txt" "replacement\n"))
+       (with-temp-file "existing.txt" (insert "original\n"))
+       (let ((base (file-name-as-directory (file-truename cort--dir)))
+             (org-mode-hook (list (lambda () (error "Must not run mode hooks")))))
+         (cl-letf (((symbol-function 'org-generate--export-string-as-org)
+                    (lambda (&rest _) (error "Must not export"))))
+           (list (mapcar (lambda (entry)
+                           (cons (file-relative-name (car entry) base) (cdr entry)))
+                         (org-generate-plan "project/starter"))
+                 (file-exists-p "docs")
+                 (cort--file-contents "existing.txt")))))
+     '((("docs") ("docs/readme.txt" . "planned\n") ("existing.txt" . "replacement\n"))
+       nil "original\n"))))
+
+(cort-deftest--org-generate org-generate/interactive-preview
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n*** docs/\n"
+                 (org-generate-test--heading "docs/readme.txt" "planned\n")
+                 (org-generate-test--heading "existing.txt" "replacement\n"))
+       (with-temp-file "existing.txt" (insert "original\n"))
+       (cl-letf (((symbol-function 'completing-read)
+                  (lambda (_prompt candidates &rest _)
+                    (unless (equal candidates '("project/starter"))
+                      (error "Unexpected candidates: %S" candidates))
+                    "project/starter"))
+                 ((symbol-function 'y-or-n-p)
+                  (lambda (&rest _) (error "Preview cannot prompt for overwrites"))))
+         (save-window-excursion (call-interactively #'org-generate-preview)))
+       (unwind-protect
+           (list (with-current-buffer "*Org Generate Preview*"
+                   (and (string-match-p "Directory +docs/" (buffer-string))
+                        (string-match-p "New file +docs/readme\\.txt" (buffer-string))
+                        (string-match-p "Would overwrite +existing\\.txt" (buffer-string))
+                        t))
+                 (file-exists-p "docs")
+                 (cort--file-contents "existing.txt"))
+         (kill-buffer "*Org Generate Preview*")))
+     '(t nil "original\n"))))
 
 ;; (provide 'org-generate-tests)
 

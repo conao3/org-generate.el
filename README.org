@@ -16,7 +16,7 @@ Key features:
 - Define templates using familiar Org mode syntax
 - Support for single files, multiple files, or entire project structures
 - Variable substitution using Mustache templates
-- Interactive template selection with completion
+- Interactive template selection and a preview that writes nothing
 
 * Requirements
 
@@ -41,13 +41,14 @@ Or with leaf:
 
 1. Create a template file at =~/.emacs.d/org-generate.org= (or customize =org-generate-file=)
 2. Define your templates using org headings
-3. Run =M-x org-generate= and select a template
+3. For a plain Org template, run =M-x org-generate-preview= to check the output paths
+4. Run =M-x org-generate= and select a template
 
 * Template Syntax
 
 Templates are organized in a two-level hierarchy:
 - *First level*: Category (e.g., =hugo=, =project=)
-- *Second level*: Template name (e.g., =page=, =single=)
+- *Second level*: Template name (e.g., =page=, =single=). Each full =category/template= name must be unique.
 - *Third level and beyond*: File and directory definitions
 
 ** Single File Template
@@ -97,7 +98,9 @@ Content goes here.
 ,#+end_src
 #+end_src
 
-When you generate this template, you'll be prompted for =title= and =date= values.
+When you generate this template, you'll be prompted once for each declared variable.
+Mustache escapes HTML in ={{name}}=; use ={{& name}}= if a filename or file body needs the value verbatim.
+Rendered filenames must still follow the path rules below.
 
 ** Multi-File Project Template
 
@@ -144,12 +147,39 @@ on: [push, pull_request]
 ,#+end_src
 #+end_src
 
-Note: Directory names must end with =/= to be recognized as directories.
+Directory headings must end with =/=. A file heading uses the first Org source
+block under that heading as its contents. A relative path such as =docs/README.org=
+also works without a separate =docs/= heading. An empty source block creates an
+empty file.
+
+* Output and overwrites
+
+Choose an existing output directory. File and directory names must be relative to
+their parent heading or the output root. Absolute paths, =~= prefixes, =..= path
+components, and symbolic links below the root are rejected.
+
+The generator checks all rendered paths before writing. Duplicate file paths,
+file/directory collisions, and parent paths that are not directories stop
+generation before any output is written. Interactive generation asks before
+replacing each existing regular file; answering no skips that file. From Lisp,
+=org-generate= signals =file-already-exists= without writing any planned outputs
+if a destination file already exists. Generation is not transactional: an I/O
+error or a concurrent filesystem change can still interrupt it after some files
+are written. This check does not cover side effects from Org export or template
+hooks.
 
 * Commands
 
 - =org-generate= - Generate files from a selected template
+- =org-generate-preview= - Show planned directories, new files, and potential overwrites
 - =org-generate-edit= - Open the template file for editing
+
+Preview checks the literal Org text without writing files, running generation
+hooks, or exporting through Org. It prompts for the root and variables when
+needed. Content created or changed by includes, macros, or Babel during export is
+not reflected. For Lisp callers, =(org-generate-plan "project/elisp")= returns the
+same literal plan as an alist of absolute paths and rendered contents; directory
+entries have nil contents.
 
 * Configuration
 
@@ -158,7 +188,11 @@ Note: Directory names must end with =/= to be recognized as directories.
 | =org-generate-file=            | Path to the template definition file  | =~/.emacs.d/org-generate.org=       |
 | =org-generate-with-export-as-org= | Export as org before generating    | =t=                                  |
 
-When =org-generate-with-export-as-org= is enabled, you can use additional Org features like file includes, macros, and noweb references in your templates.
+When =org-generate-with-export-as-org= is enabled, templates can use file
+includes, macros, and noweb references. Export and template hooks can execute
+code, so only generate from templates you trust. Set
+=org-generate-with-export-as-org= to nil to generate directly from the Org
+headings without exporting.
 
 * Contributing
 
