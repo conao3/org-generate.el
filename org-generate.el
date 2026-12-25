@@ -127,25 +127,22 @@ syntax."
 (defun org-generate--create-string-for-export (heading marker)
   "Return the Org text needed to export HEADING.
 Include its subtree, the parent heading and its section, and the file preamble.
-Insert MARKER as a keyword in the selected heading's section."
+Insert MARKER as a keyword on the line before HEADING."
   (let* ((start (org-element-property :begin heading))
          (end (org-element-property :end heading))
          (parent (org-element-property :parent heading))
          (first-child (car (org-generate--child-headings parent)))
          (data (org-element-property :parent parent))
-         (first-category (car (org-generate--child-headings data)))
-         (metadata-end (save-excursion
-                         (goto-char start)
-                         (org-end-of-meta-data t)
-                         (min (point) end))))
+         (first-category (car (org-generate--child-headings data))))
     (concat
      (buffer-substring-no-properties
       (point-min) (org-element-property :begin first-category))
      (buffer-substring-no-properties
       (org-element-property :begin parent) (org-element-property :begin first-child))
-     (buffer-substring-no-properties start metadata-end)
+     ;; Anything between HEADING and its contents would detach a property
+     ;; drawer that is only produced by Org export.
      "\n#+ORG_GENERATE_TARGET: " marker "\n"
-     (buffer-substring-no-properties metadata-end end))))
+     (buffer-substring-no-properties start end))))
 
 (defvar org-export-with-properties)
 (defun org-generate--export-string-as-org (string)
@@ -155,17 +152,21 @@ Insert MARKER as a keyword in the selected heading's section."
     (org-export-string-as string 'org t)))
 
 (defun org-generate--exported-heading (marker)
-  "Find the headline containing MARKER in the exported Org buffer."
-  (org-element-map (org-element-parse-buffer 'element) 'keyword
-    (lambda (keyword)
-      (when (and (equal (org-element-property :key keyword) "ORG_GENERATE_TARGET")
-                 (equal (org-element-property :value keyword) marker))
-        (let* ((section (org-element-property :parent keyword))
-               (heading (org-element-property :parent section)))
-          (when (and (eq (org-element-type section) 'section)
-                     (eq (org-element-type heading) 'headline))
-            heading))))
-    nil t))
+  "Find the headline following MARKER in the exported Org buffer."
+  (let* ((data (org-element-parse-buffer 'element))
+         (position (org-element-map data 'keyword
+                     (lambda (keyword)
+                       (when (and (equal (org-element-property :key keyword)
+                                         "ORG_GENERATE_TARGET")
+                                  (equal (org-element-property :value keyword) marker))
+                         (org-element-property :begin keyword)))
+                     nil t)))
+    (when position
+      (org-element-map data 'headline
+        (lambda (heading)
+          (when (> (org-element-property :begin heading) position)
+            heading))
+        nil t))))
 
 ;;;###autoload
 (defun org-generate-edit ()
@@ -348,7 +349,7 @@ If CONFIRM-OVERWRITE is non-nil, ask before replacing each existing file."
   (let* ((configured (org-entry-get pos "org-generate-root"))
          (configured (if (and configured (string-prefix-p "\"" configured))
                          (car (split-string-and-unquote configured))
-                       configured))
+                       (and configured (org-entry-restore-space configured))))
          (root (file-name-as-directory
                 (expand-file-name
                  (or org-generate-root

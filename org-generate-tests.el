@@ -536,6 +536,48 @@ hello
        (cort--file-contents "my project/output.txt"))
      "hello\n")))
 
+(cort-deftest--org-generate org-generate/root-with-escaped-spaces
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n** starter\n:PROPERTIES:\n"
+                 ":org-generate-root: my%20project\n:END:\n"
+                 (org-generate-test--heading "output.txt" "hello\n"))
+       (make-directory "my project")
+       (let ((org-generate-root nil))
+         (org-generate "project/starter"))
+       (cort--file-contents "my project/output.txt"))
+     "hello\n")))
+
+(cort-deftest--org-generate org-generate/exported-property-drawer
+  '(((mapcar
+      (lambda (source)
+        (with-cort--org-generate-buffer
+            (concat "#+MACRO: properties (eval \":PROPERTIES:\\n"
+                    ":org-generate-root: output\\n:END:\")\n"
+                    "* project\n** starter\n" source "\n"
+                    (org-generate-test--heading "output.txt" "hello\n"))
+          (with-temp-file "properties.org"
+            (insert ":PROPERTIES:\n:org-generate-root: output\n:END:\n"))
+          (make-directory "output" t)
+          (cl-letf (((symbol-function 'read-directory-name)
+                     (lambda (&rest _) (error "Must not prompt for the root"))))
+            (let ((org-generate-root nil))
+              (org-generate "project/starter")))
+          (prog1 (cort--file-contents "output/output.txt")
+            (delete-file "output/output.txt"))))
+      '("{{{properties}}}" "#+INCLUDE: \"properties.org\""))
+     '("hello\n" "hello\n"))))
+
+(cort-deftest--org-generate org-generate/select-after-included-headings
+  '(((with-cort--org-generate-buffer
+         (concat "* project\n#+INCLUDE: \"included.org\"\n** starter\n"
+                 (org-generate-test--heading "output.txt" "hello\n"))
+       (with-temp-file "included.org"
+         (insert "* starter\n"
+                 (org-generate-test--heading "wrong.txt" "wrong\n")))
+       (org-generate "project/starter")
+       (list (cort--file-contents "output.txt") (file-exists-p "wrong.txt")))
+     '("hello\n" nil))))
+
 (cort-deftest--org-generate org-generate/change-template-file
   '(((let* ((org-generate-file (expand-file-name "first.org" cort--dir))
             (second (expand-file-name "second.org" cort--dir)))
