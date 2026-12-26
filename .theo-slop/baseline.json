@@ -1,0 +1,50 @@
+{
+  "base": "9609ceaaae9f6dae3a4b8ccf622390b4010aeaa6",
+  "environment": "Codex Cloud Debian 13, extracted Emacs 30.1 nox, Org 9.7.11, source loadup without a portable dump",
+  "dependencies": {
+    "ansi.el": "584be727097c9e34638d8c6161560de60202fb18",
+    "cort.el": "8c32160e9462d5214a5c2b9526a1b1c6bed13985",
+    "dash.el": "d746dd9edcb67a108818beb0cdc78dc1cb466832",
+    "mustache.el": "229e01f0f0a5684499bcc6a11a5bf8dbe14fd4e8",
+    "s.el": "d7c04b84d03481a1ed62ee13dbe595224ccbe57c"
+  },
+  "make_test": {
+    "exit": 2,
+    "reason": "keg unavailable"
+  },
+  "command": "bash /tmp/og26840/run -l org-generate-tests.el -f cort-test-run",
+  "runner": "#!/bin/bash\nd=/tmp/og26840\nexport LD_LIBRARY_PATH=$d/usr/lib/x86_64-linux-gnu\nexport EMACSDATA=$d/usr/share/emacs/30.1/etc EMACSDOC=$d/usr/share/emacs/30.1/etc EMACSLOADPATH=$d/usr/share/emacs/30.1/lisp: EMACSPATH=$d/usr/libexec/emacs/30.1/x86_64-linux-gnu\nexec \"$d/usr/bin/emacs-nox\" -Q --batch -L . -L \"$d/cort.el\" -L \"$d/ansi.el\" -L \"$d/mustache.el\" -L \"$d/dash.el\" -L \"$d/s.el\" --eval '(setq native-comp-jit-compilation nil)' \"$@\"\n",
+  "timing": "Python monotonic_ns around each fresh process, including startup. Shared VM load includes parser benchmark overlap.",
+  "wall_ns": [
+    5429831762,
+    5382867588,
+    5162203846,
+    4390727366,
+    4408963964,
+    4992425150,
+    4455827261,
+    6347590460,
+    6497867974,
+    7604586299
+  ],
+  "median_ns": 5272535717.0,
+  "total_ns": 54672891670,
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "cort_per_run": {
+    "expected": 92,
+    "failed": 0,
+    "errored": 0
+  },
+  "observed_flakes": 0
+}

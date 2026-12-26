@@ -1,0 +1,35 @@
+org-generate.el 9609ceaaae9f6dae3a4b8ccf622390b4010aeaa6
+
+Feature and customization group
+  org-generate
+
+User options and defaults
+  org-generate-file (locate-user-emacs-file "org-generate.org")
+  org-generate-edit-recursive-edit nil
+  org-generate-with-export-as-org t
+  org-generate-show-save-message t
+
+Special variables
+  org-generate-root nil
+  org-generate-mustache-info nil
+
+Autoloaded commands
+  (org-generate-edit)
+  (org-generate-preview target)
+  (org-generate target)
+
+Autoloaded function
+  (org-generate-plan target)
+
+Other public functions
+  (org-generate-file-buffer)
+  (org-generate-get-heading)
+  (org-generate-candidate)
+  (org-generate-search-heading queue)
+  (org-generate-1 root heading &optional confirm-overwrite)
+
+Template properties
+  org-generate-root
+  org-generate-variable
+  org-generate-before-hook
+  org-generate-after-hook
