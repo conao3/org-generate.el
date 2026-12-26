@@ -1,0 +1,124 @@
+{
+  "stage1_commit": "8bbbdf1e4ee3b5c28a0cfc9816d79d4a528e78ca",
+  "counts": {
+    "survived": 4,
+    "disproved": 3,
+    "vetoed": 0
+  },
+  "findings": [
+    {
+      "id": "S1",
+      "title": "Arithmetic smoke test",
+      "location": "org-generate-tests.el:63-65",
+      "verdict": "survived",
+      "reason": "The only expression under test is (+ 2 3). It uses no project binding. The file already requires Cort and org-generate, and the following onefile cases exercise Cort equality on real generation. The Makefile runs the entire suite and no tracked runner selects simple. This is a redundant scaffold assertion. Keep the imports and generator checks."
+    },
+    {
+      "id": "S2",
+      "title": "Completion names",
+      "location": "org-generate.el:109,445",
+      "verdict": "disproved",
+      "reason": "The shared map and delete-dups expression is correct. Generate uses the public candidate function in a visiting buffer (106-109, 468). Interactive preview deliberately uses a fresh copy with delayed hooks (397-411, 441-445). Calling candidate there would change that policy. Extracting one expression alone fixes no defect. See the separate parser measurement below."
+    },
+    {
+      "id": "S3",
+      "title": "Repeated license text",
+      "location": "org-generate-tests.el:282-330,376-425",
+      "verdict": "disproved",
+      "reason": "The include case compares an external file with literal expected text. The noweb case checks deindentation and interpolation of year and shell output into a different copyright line. Paragraph breaks, quotes and final newlines are checked independently. Sharing the expected text with the input weakens that check and shortening the fixture has no demonstrated benefit."
+    },
+    {
+      "id": "S4",
+      "title": "Commented feature declaration",
+      "location": "org-generate-tests.el:817",
+      "verdict": "disproved",
+      "reason": "The comment exports nothing. It matches the project test skeleton at sample.org:1086 and was present in the original test commit dc851b4. Makefile:43 loads by filename, with no tracked require for this test feature. Deleting a conventional footer comment is cosmetic. Do not activate it either."
+    },
+    {
+      "id": "S5",
+      "title": "Generated Makefile fails to parse",
+      "location": "sample.org:888-913",
+      "verdict": "survived",
+      "reason": "The Makefile block starts at sample.org:867 and recipe indentation starts at 885. Both generated Makefiles contain eight spaces before keg build. GNU make -n test stops at line 37 with missing separator. A temporary flush-left block with tab recipes passed literal generation but export still produced spaces. A temporary GNU Make .RECIPEPREFIX := > with > on all recipes passed both dry runs. This control assumes GNU Make support."
+    },
+    {
+      "id": "S6",
+      "title": "Generated test filename mismatch",
+      "location": "sample.org:910,1053",
+      "verdict": "survived",
+      "reason": "Both output directories contain demo-test.el and lack demo-tests.el. With only the recipe prefix corrected in a temporary copy, make -n test prints -l demo-tests.el in both modes. The plural header and footer at 1055 and 1092 agree with the recipe. Align the sample heading at 1053 with them."
+    },
+    {
+      "id": "S7",
+      "title": "Invalid create-root block",
+      "location": "with-export-examples.org:343-348",
+      "verdict": "survived",
+      "reason": "Reading the extracted Lisp body at lines 345-347 with Emacs read signaled end-of-file before any directory could be created. The binding list is open before unless and the outer form is incomplete. Neither copy-dir use has a binding. The separate block at 373-378 binds it only locally. The call at 355 needs the inherited root to exist before org-generate--root checks it at 358. Verify creation with absent parent directories when correcting this example."
+    }
+  ],
+  "checks": "Emacs 30.1, Org 9.7.11 and the five dependency revisions in baseline.json. The unchanged direct Cort run returned 92 expected, zero failures and zero errors. For S5 and S6, run org-generate on project/elisp with pkg-name and description set to demo, fresh temporary roots and org-generate-with-export-as-org set to nil and t. Run make -n test inside each demo.el directory. No Keg execution is needed for the dry run.",
+  "protections": "Retain every symbol, signature, default and template property in api-surface.before.txt, including public functions without in-tree callers. No child sleep or timeout victim occurs in the reviewed code. No workflow or lock change is warranted.",
+  "workflow_actions_lock_needed": false,
+  "additional_leads": [
+    {
+      "source": "10wh.md",
+      "verdict": "survived",
+      "reason": "The 10wh.md workload returned identical ordered names for all 200 templates. Alternating AB and BA over 12 pairs with GC before each timing gave a 2.551x geometric mean and a 2.396x lower endpoint of the paired 95% log-t interval. The smallest ratio was 2.069x. Names also matched on both Org examples and on duplicate, nested and skipped-level headings. Limit headline parsing to completion in each existing buffer context. Preserve widening, first occurrence order, preview hook isolation and element parsing for public trees, search, ambiguity checks and generation. This measures resident-buffer completion only.",
+      "element_headline_seconds": [
+        [
+          0.145919625,
+          0.051753371
+        ],
+        [
+          0.148001455,
+          0.053871326
+        ],
+        [
+          0.144724542,
+          0.065789693
+        ],
+        [
+          0.149844491,
+          0.062173715
+        ],
+        [
+          0.141479358,
+          0.052832467
+        ],
+        [
+          0.152880907,
+          0.062244575
+        ],
+        [
+          0.145062502,
+          0.052985488
+        ],
+        [
+          0.142286235,
+          0.050564355
+        ],
+        [
+          0.139937652,
+          0.051166113
+        ],
+        [
+          0.138845995,
+          0.054767595
+        ],
+        [
+          0.154671427,
+          0.060715938
+        ],
+        [
+          0.142737826,
+          0.068975247
+        ]
+      ]
+    },
+    {
+      "source": "ci-wins.md",
+      "verdict": "disproved",
+      "reason": "The three matrix versions each run make test once. The 15.818 runner-second estimate assumes three avoided local runs. No evidence establishes overlap or hosted savings. Cancellation changes run policy and saves nothing on isolated runs."
+    }
+  ]
+}
