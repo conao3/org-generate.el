@@ -342,9 +342,9 @@ directories.
 
   ,#+NAME: create-root
   ,#+BEGIN_SRC emacs-lisp :exports none :results silent :var source="" dest=""
-    (let* ((copy-root (org-entry-get-with-inheritance "org-generate-root"))
-           (unless (file-exists-p copy-dir)
-             (make-directory copy-dir t))
+    (let ((root (org-entry-get-with-inheritance "org-generate-root")))
+      (unless (file-exists-p root)
+        (make-directory root t)))
   ,#+END_SRC
 
   ,** Project

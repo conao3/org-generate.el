@@ -83,20 +83,27 @@ syntax."
   (cl-remove-if-not (lambda (child) (eq (org-element-type child) 'headline))
                     (org-element-contents node)))
 
-(defun org-generate--read-headings ()
-  "Parse the top-level headlines in the current buffer."
+(defun org-generate--read-headings (&optional granularity)
+  "Parse the top-level headlines in the current buffer.
+GRANULARITY is passed to `org-element-parse-buffer' and defaults to `element'."
   (save-restriction
     (widen)
-    (org-generate--child-headings (org-element-parse-buffer 'element))))
+    (org-generate--child-headings (org-element-parse-buffer (or granularity 'element)))))
 
-(defun org-generate--templates ()
-  "Return an alist of template names and headlines in the current buffer."
-  (cl-loop for category in (org-generate--read-headings)
+(defun org-generate--templates (&optional granularity)
+  "Return an alist of template names and headlines in the current buffer.
+GRANULARITY is as for `org-generate--read-headings'."
+  (cl-loop for category in (org-generate--read-headings granularity)
            for name = (org-element-property :raw-value category)
            append (cl-loop for heading in (org-generate--child-headings category)
                            collect (cons (concat name "/"
                                                  (org-element-property :raw-value heading))
                                          heading))))
+
+(defun org-generate--template-names ()
+  "Return the unique template names in the current buffer.
+Parse only headlines, since names do not need sections or source blocks."
+  (delete-dups (mapcar #'car (org-generate--templates 'headline))))
 
 (defun org-generate-get-heading ()
   "Return the top-level headlines in the template file."
@@ -106,7 +113,7 @@ syntax."
 (defun org-generate-candidate ()
   "Return the template names available for completion."
   (with-current-buffer (org-generate-file-buffer)
-    (delete-dups (mapcar #'car (org-generate--templates)))))
+    (org-generate--template-names)))
 
 (defun org-generate-search-heading (queue)
   "Return the headline matching template name QUEUE."
@@ -441,8 +448,7 @@ Do not run Org export or generation hooks, or write files."
   (interactive
    (list (org-generate--read-target
           "Preview: "
-          (org-generate--with-literal-template
-           (lambda () (delete-dups (mapcar #'car (org-generate--templates))))))))
+          (org-generate--with-literal-template #'org-generate--template-names))))
   (let* ((plan (org-generate--literal-plan target))
          (directory (car plan))
          (outputs (cdr plan)))

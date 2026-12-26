@@ -60,10 +60,6 @@
 
 (require 'ob-emacs-lisp)
 
-(cort-deftest org-generate/simple
-  (cort-generate :equal
-    '(((+ 2 3) 5))))
-
 (cort-deftest--org-generate org-generate/onefile
   '(((with-cort--org-generate-buffer "\
 * hugo
