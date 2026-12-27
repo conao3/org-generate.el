@@ -1,0 +1,71 @@
+#+title: org-generate.el Template Reference
+#+author: conao3
+
+* Template Structure
+
+Templates use a two-level heading hierarchy:
+
+- *Level 1*: Category (e.g., =hugo=, =project=)
+- *Level 2*: Template name (e.g., =page=, =single=). Each full =category/template= name must be unique.
+- *Level 3+*: Directory and file definitions. Directory headings end with =/=. A file heading uses the first Org source block under that heading as its contents. Relative paths such as =docs/README.org= work without a separate =docs/= heading. An empty source block creates an empty file.
+
+* Single File Template
+
+#+begin_src org
+,* hugo
+,** page
+:PROPERTIES:
+:org-generate-root: ~/dev/repos/hugo-src/content/blog/
+:END:
+
+,*** page.md
+,#+begin_src markdown
+---
+title: "New Post"
+date: 2024-01-01
+draft: true
+---
+
+Content goes here.
+,#+end_src
+#+end_src
+
+* Variables and Mustache Escaping
+
+Declare template variables in the =org-generate-variable= property:
+
+#+begin_src org
+,* hugo
+,** single
+:PROPERTIES:
+:org-generate-root: ~/dev/repos/hugo-src/content/blog/
+:org-generate-variable: title date
+:END:
+
+,*** {{title}}.md
+,#+begin_src markdown
+---
+title: {{title}}
+date: {{date}}
+draft: true
+---
+
+Content goes here.
+,#+end_src
+#+end_src
+
+Each declared variable is prompted once during generation. Mustache escapes HTML in ={{name}}=; use ={{& name}}= when a filename or file body needs the raw value verbatim.
+
+* Output Safety and Overwrites
+
+Choose an existing output directory. File and directory names must be relative to their parent heading or the output root. Absolute paths, =~= prefixes, =..= path components, and symbolic links below the root are rejected.
+
+All rendered paths are validated before writing: duplicate file paths, file/directory collisions, and non-directory parent paths stop generation before any file is written.
+
+- Interactive =org-generate= prompts before replacing each existing regular file; answering no skips that file.
+- Programmatic =(org-generate ...)= signals =file-already-exists= without writing any planned outputs when a destination file already exists.
+- Generation is not transactional: an I/O error or concurrent filesystem change can interrupt writing after some files are created. Path validation does not cover side effects from Org export or template hooks.
+
+* Preview vs. Export
+
+=org-generate-preview= checks literal Org text without writing files, running generation hooks, or exporting through Org. Content produced by includes, macros, or Babel during export is not reflected in preview. For Lisp callers, =(org-generate-plan "project/elisp")= returns the same literal plan as an alist of absolute paths and rendered contents (directory entries have =nil= contents).

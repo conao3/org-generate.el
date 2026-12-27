@@ -1,110 +1,37 @@
 #+author: conao3
 
 #+html: <p align="center"><img src="docs/assets/banner.png" alt="org-generate.el: Generate template files/folders from one org document" width="880"></p>
+
 #+html: <p align="center"><strong>Generate template files/folders from one org document</strong></p>
+
 #+html: <p align="center"><a href="https://github.com/conao3/org-generate.el/actions/workflows/test.yml"><img src="https://github.com/conao3/org-generate.el/actions/workflows/test.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://elispore.conao3.com/?q=repo:conao3/org-generate.el"><img src="https://img.shields.io/static/v1?label=elispore&message=org-generate.el&color=c96442" alt="Elispore"></a> <a href="https://github.com/conao3/org-generate.el/releases"><img src="https://img.shields.io/github/v/tag/conao3/org-generate.el" alt="Latest tag"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/org-generate.el" alt="License"></a> <a href="org-generate.el"><img src="https://img.shields.io/badge/Emacs-26.1%2B-7F5AB6" alt="Emacs 26.1+"></a> <a href="https://github.com/conao3/org-generate.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/org-generate.el?style=flat" alt="GitHub stars"></a></p>
-#+html: <p align="center"><a href="#installation">Installation</a> | <a href="#quick-start">Quick Start</a> | <a href="#license">License</a></p>
+
+#+html: <p align="center"><a href="#quick-start">Quick Start</a> | <a href="#template-example">Template Example</a> | <a href="#commands">Commands</a> | <a href="#configuration">Configuration</a> | <a href="#license">License</a></p>
+
 #+html: <h1>org-generate.el</h1>
 
-Generate template files and directories from a single org document.
-
-* Overview
-
-org-generate.el provides a simple and powerful way to define and generate file/folder templates using Org mode. Define your templates once in an org file, then generate them anywhere with a single command.
-
-Key features:
-- Define templates using familiar Org mode syntax
-- Support for single files, multiple files, or entire project structures
-- Variable substitution using Mustache templates
-- Interactive template selection and a preview that writes nothing
-
-* Requirements
-
-- Emacs 26.1 or later
-- Org mode 9.3 or later
-- mustache.el 0.23 or later
-
-* Installation
-
-#+begin_src emacs-lisp
-(use-package org-generate
-  :ensure t)
-#+end_src
-
-Or with leaf:
-
-#+begin_src emacs-lisp
-(leaf org-generate :ensure t)
-#+end_src
+Copying project skeletons and boilerplate files by hand leads to drift and repetitive edits. =org-generate.el= lets you define single-file and multi-file directory templates inside one Org document with Mustache variables, preview the output paths, and generate them anywhere with a single command.
 
 * Quick Start
 
-1. Create a template file at =~/.emacs.d/org-generate.org= (or customize =org-generate-file=)
-2. Define your templates using org headings
-3. For a plain Org template, run =M-x org-generate-preview= to check the output paths
-4. Run =M-x org-generate= and select a template
+Requires Emacs 26.1+, Org mode 9.3+, and =mustache.el= 0.23+.
 
-* Template Syntax
+#+begin_src emacs-lisp
+;; With leaf
+(leaf org-generate :ensure t)
 
-Templates are organized in a two-level hierarchy:
-- *First level*: Category (e.g., =hugo=, =project=)
-- *Second level*: Template name (e.g., =page=, =single=). Each full =category/template= name must be unique.
-- *Third level and beyond*: File and directory definitions
-
-** Single File Template
-
-#+begin_src org
-,* hugo
-,** page
-:PROPERTIES:
-:org-generate-root: ~/dev/repos/hugo-src/content/blog/
-:END:
-
-,*** page.md
-,#+begin_src markdown
----
-title: "New Post"
-date: 2024-01-01
-draft: true
----
-
-Content goes here.
-,#+end_src
+;; Or with use-package
+(use-package org-generate :ensure t)
 #+end_src
 
-Run =M-x org-generate= and select =hugo/page= to create the file.
+1. Run =M-x org-generate-edit= to open =~/.emacs.d/org-generate.org= (or customize =org-generate-file=).
+2. Add templates under =* category= / =** template= headings.
+3. Run =M-x org-generate-preview= to inspect planned paths without writing files.
+4. Run =M-x org-generate= and select =category/template=.
 
-** Using Variables
+* Template Example
 
-Use Mustache syntax for dynamic content. Declare variables in the =org-generate-variable= property:
-
-#+begin_src org
-,* hugo
-,** single
-:PROPERTIES:
-:org-generate-root: ~/dev/repos/hugo-src/content/blog/
-:org-generate-variable: title date
-:END:
-
-,*** {{title}}.md
-,#+begin_src markdown
----
-title: {{title}}
-date: {{date}}
-draft: true
----
-
-Content goes here.
-,#+end_src
-#+end_src
-
-When you generate this template, you'll be prompted once for each declared variable.
-Mustache escapes HTML in ={{name}}=; use ={{& name}}= if a filename or file body needs the value verbatim.
-Rendered filenames must still follow the path rules below.
-
-** Multi-File Project Template
-
-Create entire project structures with a single template:
+Level 1 is the category, level 2 is the unique template name, and level 3+ defines directories (ending with =/=) and files (using the first Org source block under each file heading):
 
 #+begin_src org
 ,* project
@@ -115,14 +42,6 @@ Create entire project structures with a single template:
 :END:
 
 ,*** {{pkg-name}}.el/
-,**** .github/
-,***** workflows/
-,****** test.yml
-,#+begin_src yaml
-name: Main workflow
-on: [push, pull_request]
-,#+end_src
-
 ,**** .gitignore
 ,#+begin_src gitignore
 *-autoloads.el
@@ -130,85 +49,43 @@ on: [push, pull_request]
 /.keg
 ,#+end_src
 
-,**** README.org
-,#+begin_src org
-,,* Description
-{{description}}
-,#+end_src
-
 ,**** {{pkg-name}}.el
 ,#+begin_src emacs-lisp
-;;; {{pkg-name}}.el --- {{description}}  -*- lexical-binding: t; -*-
-
-;;; Code:
-
+;;; {{pkg-name}}.el --- {{description}}  -*- lexical-binding: t; -*-\n
 (provide '{{pkg-name}})
 ;;; {{pkg-name}}.el ends here
 ,#+end_src
 #+end_src
 
-Directory headings must end with =/=. A file heading uses the first Org source
-block under that heading as its contents. A relative path such as =docs/README.org=
-also works without a separate =docs/= heading. An empty source block creates an
-empty file.
+Run =M-x org-generate= and pick =project/elisp= to prompt for =pkg-name= and =description= and scaffold the directory tree. See [[docs/templates.org][docs/templates.org]] for single-file templates, Mustache escaping (={{& name}}=), relative path validation, and overwrite rules.
 
-* Output and overwrites
+* Key Capabilities
 
-Choose an existing output directory. File and directory names must be relative to
-their parent heading or the output root. Absolute paths, =~= prefixes, =..= path
-components, and symbolic links below the root are rejected.
-
-The generator checks all rendered paths before writing. Duplicate file paths,
-file/directory collisions, and parent paths that are not directories stop
-generation before any output is written. Interactive generation asks before
-replacing each existing regular file; answering no skips that file. From Lisp,
-=org-generate= signals =file-already-exists= without writing any planned outputs
-if a destination file already exists. Generation is not transactional: an I/O
-error or a concurrent filesystem change can still interrupt it after some files
-are written. This check does not cover side effects from Org export or template
-hooks.
+- Single-file, multi-file, and nested directory templates in one Org file
+- Mustache variable substitution in both file paths and file contents
+- Dry-run preview (=org-generate-preview=) and Lisp planner (=org-generate-plan=)
+- Pre-write path safety checks rejecting absolute paths, =~=, =..=, symlinks, duplicates, and collisions
+- Optional Org export pass supporting file includes, macros, and noweb references
 
 * Commands
 
-- =org-generate= - Generate files from a selected template
-- =org-generate-preview= - Show planned directories, new files, and potential overwrites
-- =org-generate-edit= - Open the template file for editing
-
-Preview checks the literal Org text without writing files, running generation
-hooks, or exporting through Org. It prompts for the root and variables when
-needed. Content created or changed by includes, macros, or Babel during export is
-not reflected. For Lisp callers, =(org-generate-plan "project/elisp")= returns the
-same literal plan as an alist of absolute paths and rendered contents; directory
-entries have nil contents.
+- =M-x org-generate=: Generate files from a selected template (asks before overwriting each existing file)
+- =M-x org-generate-preview=: Show planned directories, new files, and potential overwrites without writing
+- =M-x org-generate-edit=: Open =org-generate-file= for editing
+- =(org-generate-plan "project/elisp")=: Return the literal plan as an alist of =(PATH . CONTENTS)=
 
 * Configuration
 
-| Variable                        | Description                           | Default                              |
-|---------------------------------+---------------------------------------+--------------------------------------|
-| =org-generate-file=            | Path to the template definition file  | =~/.emacs.d/org-generate.org=       |
-| =org-generate-with-export-as-org= | Export as org before generating    | =t=                                  |
+| Variable                          | Default                       | Description                          |
+|-----------------------------------+-------------------------------+--------------------------------------|
+| =org-generate-file=               | =~/.emacs.d/org-generate.org= | Path to the template definition file |
+| =org-generate-with-export-as-org= | =t=                           | Export template as Org before writing |
 
-When =org-generate-with-export-as-org= is enabled, templates can use file
-includes, macros, and noweb references. Export and template hooks can execute
-code, so only generate from templates you trust. Set
-=org-generate-with-export-as-org= to nil to generate directly from the Org
-headings without exporting.
+When =org-generate-with-export-as-org= is non-nil, Org export and template hooks can execute code; only generate from templates you trust, or set it to =nil= for literal generation.
 
-* Contributing
+* Development
 
-Contributions are welcome. Please feel free to submit issues and pull requests.
-
-** Development Setup
-
-Install [[https://github.com/conao3/keg.el][keg]] for testing:
-
-#+begin_src shell
-cd ~/
-git clone https://github.com/conao3/keg .keg
-export PATH="$HOME/.keg/bin:$PATH"
-#+end_src
-
-** Running Tests
+Install [[https://github.com/conao3/keg.el][keg]] and run:
 
 #+begin_src shell
 make test
@@ -216,8 +93,4 @@ make test
 
 * License
 
-GPL-3.0. See [[https://github.com/conao3/org-generate.el/blob/master/LICENSE][LICENSE]] for details.
-
-* Author
-
-Naoya Yamashita ([[https://github.com/conao3][conao3]])
+GPL-3.0. See [[LICENSE][LICENSE]] for details. Copyright (C) conao3.
